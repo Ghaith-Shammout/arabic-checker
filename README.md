@@ -2,6 +2,8 @@
 
 A real, local Arabic spelling engine proof using **Hunspell WebAssembly** and the **unmodified Ayaspell Arabic dictionary**. The React page is only a playground; the engine runs asynchronously in a Web Worker and never sends the checked text to a server.
 
+See the [product roadmap and build queue](Docs/Roadmap.md) and the [engine proof feature record](Docs/Features/AC-001-engine-proof.md).
+
 ## Run
 
 ```sh
@@ -34,7 +36,7 @@ const suggestions = await engine.suggest("المدرصة"); // at most 7
 await engine.dispose();
 ```
 
-`check` returns `{ start, end, word }` entries with UTF-16 positions in the original string. Phase 1 intentionally contains only basic Arabic word extraction. Full Arabic text rules, caching, personal dictionaries, and ignore lists are Phase 2; the editor adapter, measurement corpus, and offline installation are later phases and are not included yet.
+`check` returns `{ start, end, word }` entries with UTF-16 positions in the original string. Phase 1 intentionally contains only basic Arabic word extraction. Full Arabic text rules, caching, personal dictionaries, ignore lists, the measurement corpus, the editor adapter, and offline installation are not included yet.
 
 ## Structure
 
@@ -49,7 +51,7 @@ Dependencies flow one way: playground → worker → core. The worker also impor
 
 Ayaspell is authored by Mohamed Kebdani and maintained by Taha Zerrouki. The files were copied without modification from the LibreOffice dictionary package at commit `79195b017e6d70151337856c59e7d13d311d6630`. See `public/dictionaries/SOURCE.txt`, `AUTHORS.txt`, `COPYING.txt`, and `MPL-1.1.txt`.
 
-SHA-256:
+SHA-256 of the tracked Git blobs (Windows checkouts that convert LF to CRLF will have different working-file hashes):
 
 - `ar.aff`: `cec30b8621001e49618feb05aec1984c5fcfbf7d2ec309901d5cbf66585217a3`
 - `ar.dic`: `2a3e5367f61c1583734db9d66734f5603e6be5c2d227cf5c5cd7e4ca586e34fe`
