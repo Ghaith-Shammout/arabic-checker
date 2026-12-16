@@ -1,115 +1,53 @@
-# Offline Arabic spell checker engine
+# Arabic Checker Roadmap
 
-16 December 2026
+## Product
 
-## Assumptions
+Arabic Checker is an open-source, on-device spelling engine for Modern Standard Arabic (MSA). Editor developers integrate the asynchronous TypeScript API; writers get spelling feedback and suggestions without sending their text off-device. The engine is the product. The React playground demonstrates and tests it, and ProseMirror is the first planned editor adapter.
 
-- Open source, Spelling and grammar checker, Modern Standard Arabic, fully offline.
-- Solution will be integrated with own "Windows app" editor, not a Microsoft Word add-in or system-wide checking.
-- No neural model if not required.
-- The core started in TypeScript, not Rust or C++. A native port can come later, checked against the same test files.
-- Farahidi (https://github.com/forzagreen/farahidi) can be used to enhance this application.
+The first release covers spelling, on-demand suggestions, a local personal dictionary, session-scoped ignores, and an installable playground that works offline after the first successful load. Grammar, style, automatic diacritization, dialects, neural models, accounts, and a checking backend are out of scope for this release. A first-party Windows editor is a future integration target, not a release dependency; a Word add-in and system-wide checking are not planned. Evaluate Farahidi only if measured gaps justify separate work and its licensing and offline fit are established.
 
-## Part 1: Project brief
+## Architecture and language contract
 
-Build an open-source Arabic spell checking **engine** that word processors and text editors can integrate, online and offline. The engine is the product. The web app you build is only a playground to demonstrate and test it.
+- **Core:** [`src/core`](../src/core) owns framework-free types and Arabic text policy. It imports no React, DOM, worker, or editor code.
+- **Worker:** [`src/worker`](../src/worker) exposes the async browser engine and runs Hunspell WebAssembly against pinned [Ayaspell assets](../public/dictionaries/SOURCE.txt). The app can fetch static assets at setup; it does not send document text or personal words to servers or telemetry.
+- **Integrations:** The current [React playground](../src/playground/SpellPlayground.tsx) calls the worker client. The planned ProseMirror adapter takes a `SpellEngine` instance through the public core contract; the playground supplies the worker-backed implementation. The adapter does not import worker internals.
+- **Public API:** [`SpellEngine`](../src/core/engine.ts) currently exposes `init(dictionary)` (returns load duration in ms), `check(text)`, `suggest(word)`, and `dispose()`. The queue adds `addWord(word)`, `ignoreWord(word)`, and `removeWord(word)`. Calls stay async; `check` returns `{ start, end, word }` with zero-based, end-exclusive UTF-16 offsets into the original input, and `suggest` returns at most seven strings.
+- **Arabic lookup policy:** AC-002 adds lookup-only removal of harakat (`U+064B`–`U+0652`), superscript alef (`U+0670`), and tatweel (`U+0640`). Preserve the original token and offsets, and do not fold `أ/إ/آ/ا`, `ة/ه`, or `ى/ي`. Skip non-Arabic words, numbers, URLs, and email addresses; maintain RTL layout and mixed-direction text. Ayaspell is the spelling authority; do not patch corpus failures with hard-coded exceptions or replacement word lists.
+- **Licensing:** Project code is MIT. Keep the upstream Ayaspell pair intact under its MPL 1.1 option with its pinned source, checksums, and [third-party notices](../THIRD_PARTY_NOTICES.md).
 
-### Scope
+Today the `/` route renders an RTL textarea demo with load/check timings and a rejected-word list. It eagerly requests suggestions for the list. The core extractor is basic; the full Arabic lookup policy above, caching, personal lexicon, measurement runner, editor adapter, and offline reload are not implemented.
 
-- In: spelling of Modern Standard Arabic, suggestions, personal dictionary, ignore list.
-- Out: grammar, style, diacritization, dialects, neural models, user accounts, any backend or database, any network call for checking.
+## Build queue (source of truth for status)
 
-### Architecture
+Rows are ordered so prerequisites appear first. `Depends on` lists direct prerequisites; start a queued feature only after each listed feature is `Done` on `dev`. Independent ready features may run in parallel. IDs are stable. Sizes are relative: **S** is localized, **M** spans a few components or requires new fixtures, and **L** requires substantial integration or browser validation. Each **Gate** is feature-specific acceptance evidence, in addition to the [agent workflow](../AGENTS.md#feature-workflow).
 
-- `core`: framework-free TypeScript. No React, DOM or editor imports.
-- `worker`: runs Hunspell (WebAssembly) in a Web Worker. Start with the `hunspell-asm` package behind an interface, so the engine can be replaced.
-- `dictionary`: the Ayaspell Arabic `ar.aff` and `ar.dic` files, loaded as static assets.
-- `adapter-prosemirror`: a ProseMirror plugin that uses only the core's public API.
-- `playground`: a React app that uses the adapter.
+| ID | Short description | Branch slug | Depends on | Size | Gate | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| [AC-001](Features/AC-001-engine-proof.md) | Prove local Hunspell WASM and Ayaspell in an RTL demo. | `feat/ac-001-engine-proof` | — | M | Real WASM/dictionary regression cases cover rejection of `المدرصة`, suggestion of `المدرسة`, and acceptance of `الكتاب`. `/` renders the worker-backed demo with load and check timings; the textarea remains editable during loading. | Done |
+| AC-002 | Tokenize MSA and normalize only for lookup in check and suggest. | `feat/ac-002-arabic-tokenization` | AC-001 | M | Fixtures verify harakat, superscript alef, tatweel, distinct letters, punctuation, and skipped URLs, emails, numbers and non-Arabic words. With emoji and mixed Arabic/English before a match, `text.slice(start, end)` equals the original token including its marks. | Queued |
+| AC-003 | Create a labelled spelling corpus and reproducible baseline report. | `feat/ac-003-spelling-corpus` | AC-002 | M | One documented command runs the production spelling and suggestion logic with real Ayaspell, identifies the dictionary pin, and reports false alarms, missed errors, and top-1/top-5 hits with denominators. Publish a baseline with known failures intact. | Queued |
+| AC-004 | Cache repeated lookups and request suggestions only when opened. | `feat/ac-004-caching-and-lazy-suggestions` | AC-002 | M | Repeated equivalent lookup tokens reuse a bounded cache without losing any original spans; a check with rejected words makes zero suggestion calls until the user asks. Engine disposal or dictionary replacement cannot reuse stale results. | Queued |
+| AC-005 | Rank Hunspell candidates for common Arabic orthographic confusions. | `feat/ac-005-arabic-suggestion-ranking` | AC-003, AC-004 | M | Tests cover priority for hamza/alef, `ة/ه`, and `ى/ي` corrections without folding letters in lookup or inventing candidates. Rank before the seven-item public cap, preserve Hunspell order on ties, and record top-1/top-5 before and after against the same corpus and dictionary pin. | Queued |
+| AC-006 | Add a local personal dictionary and session-scoped ignore API. | `feat/ac-006-personal-dictionary-and-ignore` | AC-004 | M | Added words and removals persist across engine recreation and browser reload; ignore suppresses highlights for the current engine session only. No mutation leaves stale cached results, removal does not suppress valid Ayaspell words, and storage failures are surfaced. | Queued |
+| AC-007 | Add incremental ProseMirror spelling decorations. | `feat/ac-007-prosemirror-decorations` | AC-004 | L | A word split by inline formatting is checked as one; edits recheck only affected paragraphs, including splits and joins. Stale results never decorate newer text, and checking does not change document content or editor history. | Queued |
+| AC-008 | Add a suggestion, ignore, and add-to-dictionary menu to the editor demo. | `feat/ac-008-editor-corrections` | AC-005, AC-006, AC-007 | L | Mouse and keyboard can open the menu in mixed-direction text. Applying a suggestion preserves surrounding and applicable word formatting and undoes in one step; stale menus cannot edit changed text. On a documented Chromium setup, the 10,000-word fixture records p95 keydown-to-next-paint at most 50 ms over 100 typing edits with checking enabled. | Queued |
+| AC-009 | Make the playground installable and support offline reload. | `feat/ac-009-offline-playground` | AC-008 | L | On first load the editor remains editable while the worker initializes. After asset setup, install in a supported browser, disable the network, reload, and check and suggest using the built worker, WASM and both dictionary files. A clean profile without cached assets shows an explicit offline-unavailable state. | Queued |
+| AC-010 | Prepare a reproducible engine and adapter release. | `feat/ac-010-release-readiness` | AC-009 | M | Build outside Lovable from a clean checkout, run the documented integration example and offline smoke test against the built output, and verify shipped dictionary hashes and notices. Publish setup, API, known limits, and measured accuracy in the release documentation. | Queued |
 
-Keep these as separate folders with one-way dependencies: playground, then adapter, then core and worker.
+- **Queued:** Not started; may be waiting on prerequisites.
+- **In progress:** Work is active on the named feature branch.
+- **In review:** The feature PR is open against `dev`.
+- **Blocked:** An active feature cannot proceed; link the blocker in the queue row.
+- **Done:** The gate is met, feature documentation is present, and the feature is merged into `dev`. AC-001 is the inherited baseline already in `dev`'s starting history; its record explains the legacy branch slug and the limits of existing evidence. `Done` does not mean released to `main`.
 
-### Public API
+### Initial corpus for AC-003
 
-- `init(dictionary)`
-- `check(text)` returns a list of `{ start, end, word }`, with positions as UTF-16 indices into the original text
-- `suggest(word)` returns up to 7 strings
-- `addWord(word)`, `ignoreWord(word)`, `removeWord(word)`
-- `dispose()`
+- Accepted examples: `الكتاب`, `المدرسة`, `وبالمدرسة`, `وسيكتبونها`, `فأعطيناكموه`, `مسؤول`.
+- Error → expected correction: `المدرصة` → `المدرسة`, `الى` → `إلى`, `هاذه` → `هذه`, `لاكن` → `لكن`, `ذالك` → `ذلك`, `اللذي` → `الذي`.
+- Support multiple valid corrections where appropriate. Divide false alarms by accepted-labelled cases and missed errors by error-labelled cases. For top-1/top-5, use all error-labelled cases as the denominator; a missed error or missing suggestion is not a hit. Report this seed as a baseline, not a representative accuracy estimate.
 
-All calls are asynchronous.
+## Integration and release
 
-### Arabic text rules
+`dev` is the development and integration-testing branch. Start each feature on its own branch from `dev`, merge it back to `dev` through a PR, and include a feature record in [`Docs/Features`](Features/) using the [template](Features/TEMPLATE.md).
 
-- A word may contain diacritics (U+064B to U+0652, U+0670) and tatweel (U+0640). Strip them for lookup only. Never change the user's text, and report positions in the original.
-- Do not merge أ, إ, آ and ا, or ة and ه, or ى and ي. These differences are what we are checking.
-- Skip non-Arabic words, numbers, URLs and email addresses.
-- The whole interface is right to left, with mixed Arabic and English handled correctly.
-
-### Rules for you
-
-- Do not write your own spelling rules or a fake word list in place of the real dictionary.
-- Do not edit the dictionary files.
-- If something cannot be done in this environment, such as loading WebAssembly in a worker, stop and tell me. Do not simulate it.
-- License our code under MIT. Keep the dictionary under its MPL option, with its license and credits in the repository. List all third-party licenses.
-- Build only the phase I ask for.
-
-## Part 2: Phases
-
-### Phase 1: Engine proof
-
-Tasks:
-
-- Set up the folder structure.
-- Load the dictionary and Hunspell in a Web Worker.
-- Build a plain page: a text box, a Check button and a list of rejected words with suggestions.
-- Show load time and time per check.
-
-Done when: المدرصة is rejected with المدرسة among the suggestions, الكتاب is accepted, and the page stays responsive while loading.
-
-### Phase 2: Core library
-
-Tasks:
-
-- Implement the public API, tokenizer and Arabic text rules.
-- Cache results for repeated words.
-- Generate suggestions only when asked. Rank hamza, ة/ه and ى/ي fixes first.
-- Store the personal dictionary locally.
-
-Done when: unit tests cover diacritics, tatweel, mixed Arabic and English, punctuation and positions.
-
-### Phase 3: Test set and measurement
-
-Tasks:
-
-- Add a test file of labelled words, easy to extend.
-- Seed it with these correct words: الكتاب، المدرسة، وبالمدرسة، وسيكتبونها، فأعطيناكموه، مسؤول
-- Seed it with these errors: المدرصة، الى، هاذه، لاكن، ذالك، اللذي
-- Add a script that reports false alarms, missed errors and suggestion accuracy (correct answer in top 1 and top 5).
-
-Done when: the report runs with one command. Some of these words are known to fail with the current dictionary. Report them honestly and do not add special cases to pass.
-
-### Phase 4: ProseMirror adapter and playground
-
-Tasks:
-
-- Underline errors with decorations, without changing the document.
-- Check whole paragraphs, so a word with mixed formatting stays one word. Recheck only changed paragraphs.
-- Show a menu on click with suggestions, Ignore and Add to dictionary.
-- Discard results that arrive for text that has since changed.
-
-Done when: typing stays smooth in a 10,000 word document, and replacing a word keeps its formatting and works with undo.
-
-### Phase 5: Offline and release
-
-Tasks:
-
-- Make the playground installable and fully usable offline after the first load.
-- Write a README with setup, API reference, integration example, known limits and licenses.
-- Add instructions for building the packages outside Lovable.
-
-Done when: with the network off, a reload still checks and suggests.
-
-## End goal
-
-A developer can add Arabic spell checking to an editor in a few lines of code. It runs entirely on the user's device, has a measured accuracy report, and is documented and openly licensed.
+`main` is the production branch. Promote a tested `dev` revision through a separate `dev` → `main` release PR after verifying all included feature gates and the release checks. Do not send feature PRs directly to `main` or rewrite published history.
