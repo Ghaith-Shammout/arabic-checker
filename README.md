@@ -6,12 +6,25 @@ See the [product roadmap and build queue](Docs/Roadmap.md) and the [engine proof
 
 ## Run
 
+Use [Bun](https://bun.sh/) to install the pinned dependencies and run development commands. Use Node.js 22.12 or newer for the production server.
+
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
 Open the local URL printed by Vite. The page loads `public/dictionaries/ar.aff` and `ar.dic`, then reports engine load time and check time.
+
+## Build and serve
+
+```sh
+bun run build
+bun run start
+```
+
+Vite and TanStack Start build the React playground; Tailwind compiles its CSS, and Nitro packages the result as a standalone Node.js server. The start script runs `node .output/server/index.mjs`. Deploy the entire `.output` directory so the server can serve the browser bundle, worker, and dictionary files. The server defaults to port `3000`; set `PORT` and `HOST` as needed. No API keys, database, or external checking service are required.
+
+On the running build, open `/`, confirm both dictionary URLs load, and check `الكتاب في المدرصة`: `الكتاب` should be accepted and `المدرسة` should appear as a suggestion for `المدرصة`. The server delivers the assets; spelling and suggestions run in the browser worker.
 
 ## Verify the Phase 1 acceptance cases
 
