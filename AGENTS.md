@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Keep the reusable engine in framework-free `src/core`, WebAssembly execution in `src/worker`, and React demonstration code in `src/playground`; dependencies flow playground → worker → core so checking stays local and replaceable.
+- Treat `public/dictionaries/ar.aff` and `ar.dic` as immutable upstream Ayaspell artifacts; update them only as complete, newly pinned upstream files with matching checksums and notices.
